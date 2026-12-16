@@ -1,6 +1,6 @@
 Package: spatialert
 Title: Interactive Spatial Hotspot Analysis for Public Health
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: c(
     person("Emily A.", "Serman", email = "eserman@clemson.edu", role = c("aut", "cre")),
     person("Brian", "Witrick", role = "aut"),
@@ -37,6 +37,7 @@ Imports:
     officer (>= 0.6.0),
     flextable (>= 0.9.0),
     glue (>= 1.7.0),
+    jsonlite (>= 1.8.0),
     rlang (>= 1.1.0),
     readxl (>= 1.4.0),
     scales (>= 1.2.0),

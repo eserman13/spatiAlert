@@ -16,7 +16,7 @@ shared borders (queen/rook contiguity) or by nearest centroids (KNN) — see
 the Analysis tab and the Getting Started PDF for guidance on which to use
 and why KNN with a multi-k consensus check is the default here.
 
-### The 3-step workflow
+### The 4-step workflow
 
 1. **Data & Geography** — Upload your data, tell the app what you want to
    analyze (a count or a rate), and choose the geography to map it to
@@ -26,10 +26,12 @@ and why KNN with a multi-k consensus check is the default here.
 2. **Analysis** — Choose spatial weights and run the Gi\* hotspot
    statistic. Switch on **Use defaults** to use the settings from the
    published analysis.
-3. **Results & Export** — View the map and table, see the **Schools of
-   concern** in the flagged areas, download a CSV, generate a Word report, or
-   copy ready-made methods text for your own manuscript. The **FAQ** tab
-   explains how to read the results.
+3. **Results** — See the hotspot table, the **Schools of concern** in the
+   flagged areas, and download the results as a CSV. The **FAQ** tab explains
+   how to read the results.
+4. **Report Builder** — Choose what goes into a report (summary, map, tables,
+   explanations, methods text, school layers) and download it as an
+   interactive HTML file you can open in any browser, or as a Word document.
 
 ### What kind of data can spatiAlert handle?
 

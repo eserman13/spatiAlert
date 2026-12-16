@@ -13,7 +13,7 @@ download, or the **Start Here** tab for a quick overview.
 | | |
 |---|---|
 | **App** | spatiAlert (R Shiny application) |
-| **Version** | 0.1.0 |
+| **Version** | 0.2.0 |
 | **Method** | Getis-Ord Gi* hotspot analysis |
 | **Data privacy** | All analysis runs locally on your machine — nothing is uploaded to any server |
 | **License** | MIT |

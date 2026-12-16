@@ -5,7 +5,7 @@
 # (this can take several minutes; later launches skip this and start quickly).
 needed_packages <- c(
   "shiny", "bslib", "leaflet", "sf", "dplyr", "DT", "shinyjs", "waiter",
-  "spdep", "tigris", "readr", "readxl", "ggplot2", "officer", "flextable",
+  "spdep", "tigris", "readr", "readxl", "ggplot2", "officer", "flextable", "jsonlite",
   "glue", "scales", "htmltools", "markdown", "classInt"
 )
 missing_packages <- needed_packages[!vapply(needed_packages, requireNamespace,
@@ -40,6 +40,10 @@ options(shiny.maxRequestSize = 50 * 1024^2)
 # Shiny sets the working directory to this file's location when it runs the app,
 # so app_dir is just "here", and pkg_dir is two levels up (inst/app -> inst -> the spatiAlert folder).
 app_dir <- getwd()
+options(spatialert.app_dir = app_dir)   # lets R/report.R find www/report_template.html
+options(spatialert.version = tryCatch(
+  as.character(read.dcf(file.path(normalizePath(file.path(app_dir, "..", "..")), "DESCRIPTION"), fields = "Version")[1, 1]),
+  error = function(e) "0.2.0"))
 pkg_dir <- normalizePath(file.path(app_dir, "..", ".."))
 
 source(file.path(pkg_dir, "R", "analysis.R"))
@@ -50,6 +54,7 @@ source(file.path(app_dir, "modules", "mod_upload.R"))
 source(file.path(app_dir, "modules", "mod_geography.R"))
 source(file.path(app_dir, "modules", "mod_analysis.R"))
 source(file.path(app_dir, "modules", "mod_results.R"))
+source(file.path(app_dir, "modules", "mod_report.R"))
 source(file.path(app_dir, "modules", "mod_explore.R"))
 
 # Keeps the page where it is when a file is selected/uploaded. Without this
@@ -127,6 +132,18 @@ ui <- page_navbar(
       .results-banner .shiny-input-container { flex: 0 0 auto !important; width: auto !important; max-width: none !important; margin-bottom: 0 !important; }
       .results-banner .form-check, .results-banner .form-check-label, .results-banner .checkbox label { white-space: nowrap !important; }
       .results-banner .shiny-html-output { flex: 1 1 auto; }
+      /* Buttons placed inside a card's tab bar: keep text readable on hover */
+      .card-header .nav-item .btn, .card-header .nav-item .btn:hover, .card-header .nav-item .btn:focus,
+      .bslib-card .nav-item .btn, .bslib-card .nav-item .btn:hover, .bslib-card .nav-item .btn:focus {
+        font-size: 0.9rem !important; font-weight: 600 !important; border-bottom: 1px solid #522D80 !important;
+      }
+      .card-header .nav-item .btn.btn-outline-primary, .bslib-card .nav-item .btn.btn-outline-primary {
+        color: #522D80 !important; background-color: #fff !important; border-color: #522D80 !important;
+      }
+      .card-header .nav-item .btn.btn-outline-primary:hover, .card-header .nav-item .btn.btn-outline-primary:focus,
+      .bslib-card .nav-item .btn.btn-outline-primary:hover, .bslib-card .nav-item .btn.btn-outline-primary:focus {
+        color: #fff !important; background-color: #522D80 !important; border-color: #522D80 !important;
+      }
     "))
   ),
   title = tags$span(
@@ -232,9 +249,14 @@ ui <- page_navbar(
     )
   ),
   nav_panel(
-    title = tagList(icon("file-export"), " Results & Export"),
+    title = tagList(icon("table-list"), " Results"),
     value = "tab_results",
     mod_results_ui("results")
+  ),
+  nav_panel(
+    title = tagList(icon("file-lines"), " Report Builder"),
+    value = "tab_report",
+    mod_report_ui("report")
   ),
   nav_panel(
     title = tagList(icon("circle-question"), " FAQ"),
@@ -266,6 +288,7 @@ server <- function(input, output, session) {
   mod_geography_server("geography", rv = rv)
   mod_analysis_server("analysis",   rv = rv, parent_session = session)
   mod_results_server("results",     rv = rv)
+  mod_report_server("report",       rv = rv)
   mod_explore_server("explore",     rv = rv)
 
   output$go_to_explore_box <- renderUI({
@@ -311,6 +334,13 @@ server <- function(input, output, session) {
 
   observeEvent(input$go_to_analysis, {
     updateNavbarPage(session, inputId = "navbar", selected = "tab_analysis")
+  })
+
+  observeEvent(input$results_go_report, {
+    updateNavbarPage(session, inputId = "navbar", selected = "tab_report")
+  })
+  observeEvent(input$explore_go_report, {
+    updateNavbarPage(session, inputId = "navbar", selected = "tab_report")
   })
 
   observeEvent(input$start_go_to_data, {

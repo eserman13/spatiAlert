@@ -19,10 +19,7 @@ mod_geography_ui <- function(id) {
       selectInput(
         ns("state"),
         "State",
-        choices = c("Select a state..." = "", setNames(
-          state.abb,
-          paste(state.name, paste0("(", state.abb, ")"))
-        ))
+        choices = c("Select a state..." = "", spatialert_state_choices())
       ),
       selectInput(
         ns("geo_level"),
@@ -361,6 +358,23 @@ read_custom_geo <- function(files) {
   }
   if (nrow(geo) == 0) stop("The geography file does not contain polygons.")
   sf::st_transform(geo, crs = 4326)
+}
+
+# The 50 states plus the District of Columbia (R's built-in state.abb and
+# state.name leave DC out).
+spatialert_states <- function() {
+  data.frame(abb  = c(state.abb, "DC"),
+             name = c(state.name, "District of Columbia"),
+             stringsAsFactors = FALSE)
+}
+spatialert_state_choices <- function() {
+  st <- spatialert_states()
+  st <- st[order(st$name), ]
+  setNames(st$abb, paste0(st$name, " (", st$abb, ")"))
+}
+spatialert_state_name <- function(abb) {
+  st <- spatialert_states()
+  st$name[match(abb, st$abb)]
 }
 
 get_county_choices <- function(state_abb) {

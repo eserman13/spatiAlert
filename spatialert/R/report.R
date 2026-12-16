@@ -64,7 +64,7 @@ generate_report <- function(geo, title = "Spatial Hotspot Analysis",
     "Analyses were performed at the {geo_label} level. Spatial weights were ",
     "constructed using queen contiguity. Statistical significance was assessed ",
     "at \u03b1 = {alpha} with {correction_label} correction for multiple comparisons. ",
-    "Analysis was conducted using the spatialert R package."
+    "Analysis was conducted using spatiAlert (version {report_app_version()}), an R Shiny application."
   )
 
   doc <- officer::read_docx()
@@ -123,3 +123,92 @@ generate_report <- function(geo, title = "Spatial Hotspot Analysis",
 
 # Null coalescing operator (avoid importing rlang just for this)
 `%||%` <- function(x, y) if (!is.null(x)) x else y
+
+
+# ── Interactive HTML report ───────────────────────────────────────────────────
+# The report is a single self-contained HTML file built from
+# inst/app/www/report_template.html: the Leaflet library, the data and the
+# report code are all inlined, so the file opens in any browser and no data
+# leaves the user's computer. (Only the map's background tiles need internet.)
+
+report_template_path <- function() {
+  # The template lives in <app folder>/www. Look in every place it could be:
+  # the folder the app was launched from, the option set by app.R, and a
+  # location relative to this file's package folder.
+  here <- tryCatch(normalizePath(getwd(), winslash = "/", mustWork = FALSE), error = function(e) "")
+  cands <- c(
+    getOption("spatialert.app_dir"),
+    if (exists("app_dir", envir = globalenv(), inherits = FALSE)) get("app_dir", envir = globalenv()),
+    here,
+    file.path(here, "inst", "app"),
+    file.path(here, "spatialert_package", "spatialert", "inst", "app"),
+    system.file("app", package = "spatialert")
+  )
+  cands <- cands[!is.na(cands) & nzchar(cands)]
+  paths <- file.path(cands, "www", "report_template.html")
+  paths <- paths[file.exists(paths)]
+  if (length(paths) == 0) {
+    stop("The report template (report_template.html) could not be found. ",
+         "It should be in the app's www folder (inst/app/www). Looked in: ",
+         paste(unique(cands), collapse = "; "), call. = FALSE)
+  }
+  paths[1]
+}
+
+report_read_text <- function(path) {
+  paste(readLines(path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+}
+
+# Leaflet's own JS and CSS, taken from the installed leaflet R package.
+report_leaflet_assets <- function() {
+  d   <- system.file("htmlwidgets", "lib", "leaflet", package = "leaflet")
+  css <- file.path(d, "leaflet.css")
+  js  <- file.path(d, "leaflet.js")
+  if (!nzchar(d) || !file.exists(css) || !file.exists(js)) {
+    stop("The Leaflet files from the 'leaflet' package could not be found. ",
+         "Try reinstalling the leaflet package.", call. = FALSE)
+  }
+  list(css = report_read_text(css), js = report_read_text(js))
+}
+
+# Keeps data inside <script> tags from ending the tag early.
+report_script_safe <- function(x) {
+  x <- paste(strsplit(x, "</", fixed = TRUE)[[1]], collapse = "<\\/")
+  paste(strsplit(x, "<!--", fixed = TRUE)[[1]], collapse = "<\\!--")
+}
+
+# Replaces one {{TOKEN}} in the template with a value, taken literally.
+report_fill_token <- function(tpl, token, value) {
+  tok   <- paste0("{{", token, "}}")
+  parts <- strsplit(tpl, tok, fixed = TRUE)[[1]]
+  if (length(parts) < 2) return(tpl)
+  paste0(parts[1], value, paste(parts[-1], collapse = tok))
+}
+
+#' Build the interactive HTML report
+#'
+#' @param payload A list describing the report (see `report_build_payload()` in
+#'   the Report Builder module).
+#' @param geojson Character. GeoJSON text with one feature per area.
+#' @param title Character. Page title.
+#' @return A single character string: the complete HTML document.
+#' @keywords internal
+build_html_report <- function(payload, geojson, title = "Spatial Hotspot Analysis") {
+  tpl <- report_read_text(report_template_path())
+  lf  <- report_leaflet_assets()
+  json <- jsonlite::toJSON(payload, auto_unbox = TRUE, na = "null", null = "null",
+                           digits = NA, dataframe = "rows")
+  tpl <- report_fill_token(tpl, "TITLE", htmltools::htmlEscape(title))
+  tpl <- report_fill_token(tpl, "LEAFLET_CSS", lf$css)
+  tpl <- report_fill_token(tpl, "PAYLOAD", report_script_safe(as.character(json)))
+  tpl <- report_fill_token(tpl, "GEOJSON", report_script_safe(geojson))
+  tpl <- report_fill_token(tpl, "LEAFLET_JS", lf$js)
+  tpl
+}
+
+
+# The app's version number (set from DESCRIPTION when the app starts).
+report_app_version <- function() {
+  v <- getOption("spatialert.version")
+  if (is.null(v) || !nzchar(v)) "0.2.0" else v
+}

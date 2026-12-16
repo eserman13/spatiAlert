@@ -1,69 +1,41 @@
-# mod_results.R — Results display and export module
+# mod_results.R — Results display, schools of concern, and CSV download.
+# Reports (HTML and Word) are built on the Report Builder tab (mod_report.R).
 
 mod_results_ui <- function(id) {
   ns <- NS(id)
 
   tagList(
-    layout_columns(
-      col_widths = c(8, 4),
+    # Slim bar above the results: where the report is made
+    div(class = "d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2",
+        span(class = "text-muted small",
+             "Want a shareable report with the map, tables and methods text? ",
+             "The interactive HTML and Word reports are made on the Report Builder tab."),
+        actionButton("results_go_report", "Open Report Builder \u2192",
+                     class = "btn-primary", icon = icon("file-lines"))),
 
-      bslib::navset_card_tab(
-        id    = ns("results_tabs"),
-        title = tagList(
-          "Hotspot results",
-          tooltip(
-            icon("circle-question"),
-            "Areas are ranked by absolute Gi* z-score — the strongest hotspots and coldspots appear first."
-          )
-        ),
-        nav_panel(
-          "Areas",
-          uiOutput(ns("results_summary_badges")),
-          DTOutput(ns("results_table"))
-        ),
-        nav_panel(
-          "Schools of concern",
-          uiOutput(ns("schools_panel"))
+    bslib::navset_card_tab(
+      id    = ns("results_tabs"),
+      title = tagList(
+        "Hotspot results",
+        tooltip(
+          icon("circle-question"),
+          "Areas are ranked by absolute Gi* z-score \u2014 the strongest hotspots and coldspots appear first."
         )
       ),
-
-      tagList(
-        bslib::card(
-          card_header("Export results"),
-          bslib::card_body(
-            h6("CSV export"),
-            p("Download the full results table as a CSV for further analysis.",
-              class = "text-muted small"),
-            downloadButton(ns("dl_csv"), "Download CSV",
-                           class = "btn-outline-primary w-100"),
-            hr(),
-            h6("Word report"),
-            p("Generate a formatted report with map, summary table, and methods text.",
-              class = "text-muted small"),
-            textInput(
-              ns("report_title"),
-              "Report title",
-              value = "Spatial Hotspot Analysis"
-            ),
-            textInput(
-              ns("report_location"),
-              "Study area (for methods text)",
-              placeholder = "e.g. South Carolina"
-            ),
-            uiOutput(ns("report_schools_opt")),
-            downloadButton(ns("dl_report"), "Generate report (.docx)",
-                           class = "btn-outline-success w-100 mt-1")
-          )
-        ),
-
-        bslib::card(
-          card_header("Methods text"),
-          bslib::card_body(
-            p("Copy this into your report or grant application:",
-              class = "text-muted small"),
-            uiOutput(ns("methods_text_box"))
-          )
-        )
+      nav_panel(
+        "Areas",
+        uiOutput(ns("results_summary_badges")),
+        DTOutput(ns("results_table"))
+      ),
+      nav_panel(
+        "Schools of concern",
+        uiOutput(ns("schools_panel"))
+      ),
+      # Right-hand end of the tab bar
+      bslib::nav_spacer(),
+      bslib::nav_item(
+        downloadButton(ns("dl_csv"), "Download results (CSV)",
+                       class = "btn-outline-primary btn-sm")
       )
     )
   )
@@ -77,74 +49,7 @@ mod_results_server <- function(id, rv) {
     # ── Build clean results data frame ─────────────────────────────────────────
     results_df <- reactive({
       req(rv$results)
-      method <- attr(rv$results, "spatialert_method") %||% "gi_star"
-      df     <- rv$results |> sf::st_drop_geometry()
-
-      if (method %in% c("gi_star", "gi_star_consensus")) {
-        is_consensus <- method == "gi_star_consensus"
-
-        df <- df |>
-          dplyr::select(
-            dplyr::any_of(c("GEOID", "COUNTYFP")),
-            hotspot_class,
-            gi_star,
-            dplyr::any_of(c("gi_pvalue_adj", "n_hot_specs", "n_cold_specs", "n_specs"))
-          ) |>
-          dplyr::arrange(dplyr::desc(abs(gi_star)))
-
-        df <- add_county_name(df, rv)
-
-        keep_cols <- if (is_consensus) {
-          c("GEOID", "county_name", "hotspot_class", "gi_star",
-            "n_hot_specs", "n_cold_specs", "n_specs")
-        } else {
-          c("GEOID", "county_name", "hotspot_class", "gi_star", "gi_pvalue_adj")
-        }
-
-        gi_star_label <- if (is_consensus) "Gi* Z-Score (mean across k)" else "Gi* Z-Score"
-
-        df <- df |>
-          dplyr::select(dplyr::any_of(keep_cols)) |>
-          dplyr::rename_with(~ dplyr::case_when(
-            .x == "GEOID"         ~ id_header(rv),
-            .x == "county_name"   ~ "County",
-            .x == "hotspot_class" ~ "Classification",
-            .x == "gi_star"       ~ gi_star_label,
-            .x == "gi_pvalue_adj" ~ "Adjusted P-Value",
-            .x == "n_hot_specs"   ~ "Hotspot in # k-specs",
-            .x == "n_cold_specs"  ~ "Coldspot in # k-specs",
-            .x == "n_specs"       ~ "Total k-specs run",
-            TRUE                  ~ .x
-          ))
-
-      } else {
-        df <- df |>
-          dplyr::select(
-            dplyr::any_of(c("GEOID", "COUNTYFP")),
-            lisa_class,
-            local_i,
-            li_pvalue_adj
-          ) |>
-          dplyr::arrange(dplyr::desc(abs(local_i)))
-
-        df <- add_county_name(df, rv)
-
-        df <- df |>
-          dplyr::select(
-            dplyr::any_of(c("GEOID", "county_name", "lisa_class",
-                             "local_i", "li_pvalue_adj"))
-          ) |>
-          dplyr::rename_with(~ dplyr::case_when(
-            .x == "GEOID"         ~ id_header(rv),
-            .x == "county_name"   ~ "County",
-            .x == "lisa_class"    ~ "Classification",
-            .x == "local_i"       ~ "Local I Statistic",
-            .x == "li_pvalue_adj" ~ "Adjusted P-Value",
-            TRUE                  ~ .x
-          ))
-      }
-
-      df
+      build_results_df(rv)
     })
 
     # ── Summary badges — colors match the map ──────────────────────────────────
@@ -254,7 +159,28 @@ mod_results_server <- function(id, rv) {
     # ── CSV download ────────────────────────────────────────────────────────────
     output$dl_csv <- downloadHandler(
       filename = function() paste0("spatialert_results_", Sys.Date(), ".csv"),
-      content  = function(file) readr::write_csv(results_df_export(), file)
+      content  = function(file) {
+        out <- results_df_export()
+        # With school data: add each area's school counts (schools in the area,
+        # and those in a hotspot that are below 95% vaccinated).
+        sd <- rv$school_data
+        idh <- id_header(rv)
+        if (!is.null(sd) && "GEOID" %in% names(sd) && idh %in% names(out)) {
+          tryCatch({
+            sd$GEOID <- as.character(sd$GEOID)
+            n_all <- table(sd$GEOID)
+            conc  <- if ("GEOID" %in% names(sd) && ".vax_rate" %in% names(sd)) {
+              ids <- concern_geoids(rv$results, rv$analyze_target %||% "undervax_count", "concern")
+              sd$GEOID %in% ids & !is.na(sd$.vax_rate) & sd$.vax_rate * 100 < 95
+            } else rep(FALSE, nrow(sd))
+            n_con <- table(sd$GEOID[conc])
+            key <- as.character(out[[idh]])
+            out$Schools <- as.integer(ifelse(is.na(n_all[key]), 0L, n_all[key]))
+            out[["Schools of concern"]] <- as.integer(ifelse(is.na(n_con[key]), 0L, n_con[key]))
+          }, error = function(e) NULL)
+        }
+        readr::write_csv(out, file)
+      }
     )
 
     # ── Schools of concern (Mode A only) ────────────────────────────────────────
@@ -394,609 +320,7 @@ mod_results_server <- function(id, rv) {
       content  = function(file) readr::write_csv(school_table()$table, file)
     )
 
-    # The report's school list has its OWN settings (always the areas of concern,
-    # no single-area filter), so a leftover filter on the Schools tab can never
-    # empty it out.
-    output$report_schools_opt <- renderUI({
-      req(rv$results, rv$school_data)
-      tagList(
-        checkboxInput(ns("report_include_schools"),
-                      "Include schools of concern in the report", value = TRUE),
-        conditionalPanel(
-          condition = paste0("input['", ns("report_include_schools"), "']"),
-          numericInput(ns("report_school_threshold"),
-                       "List schools below this % vaccinated",
-                       value = 95, min = 0, max = 100, step = 1),
-          if (!is.null(rv$grade_col)) {
-            checkboxInput(ns("report_combine_grades"),
-                          "Combine grades (one row per school)", FALSE)
-          }
-        )
-      )
-    })
 
-    # ── Shared title helpers ────────────────────────────────────────────────────
-    get_method_title <- function(method) {
-      if (method == "gi_star_consensus") "Getis-Ord Gi* Hotspot Analysis (KNN Consensus)"
-      else if (method == "gi_star") "Getis-Ord Gi* Hotspot Analysis"
-      else "Local Moran's I Cluster & Outlier Analysis"
-    }
-
-    get_correction_label <- function(correction) {
-      switch(correction,
-        fdr        = "FDR Corrected",
-        bonferroni = "Bonferroni Corrected",
-        none       = NULL
-      )
-    }
-
-    get_geo_title <- function(geo_level) {
-      switch(geo_level,
-        county        = "County",
-        tract         = "Census Tract",
-        `block group` = "Census Block Group",
-        tools::toTitleCase(geo_level)
-      )
-    }
-
-    get_state_title <- function(state, location = "") {
-      if (!is.null(state) && !is.na(state) && nchar(state) > 0) {
-        state.name[match(state, state.abb)]
-      } else if (nchar(location) > 0) {
-        location
-      } else {
-        NULL
-      }
-    }
-
-    build_plot_titles <- function(method, correction, alpha, geo_level, state, location = "") {
-      method_title     <- get_method_title(method)
-      correction_label <- get_correction_label(correction)
-      geo_title        <- get_geo_title(geo_level)
-      state_title      <- get_state_title(state, location)
-
-      subtitle <- if (!is.null(state_title)) {
-        paste0(state_title, ", ", geo_title)
-      } else {
-        geo_title
-      }
-
-      if (!is.null(correction_label)) {
-        subtitle <- paste0(subtitle, " | ", correction_label, ", \u03b1 = ", alpha)
-      }
-
-      list(title = method_title, subtitle = subtitle)
-    }
-
-    # ── Methods text ────────────────────────────────────────────────────────────
-    make_methods_text <- function(location = "") {
-      req(rv$results)
-
-      method          <- attr(rv$results, "spatialert_method")     %||% "gi_star"
-      correction      <- attr(rv$results, "spatialert_correction") %||% "fdr"
-      alpha           <- attr(rv$results, "spatialert_alpha")      %||% 0.05
-      geo_level       <- attr(rv$results, "spatialert_geo_level")  %||% "areal unit"
-      var_label       <- attr(rv$results, "spatialert_var_label")  %||% "undervaccinated individuals"
-      weights_style   <- rv$weights_style %||% "knn"
-      weights_type    <- rv$weights_type  %||% "B"
-      knn_k           <- rv$knn_k         %||% 8
-      knn_k_list      <- rv$knn_k_list    %||% c(4, 6, 8, 10, 12)
-      min_specs       <- rv$min_specs     %||% 2
-      upload_mode     <- rv$upload_mode   %||% "facility"
-      analyze_target  <- rv$analyze_target %||% "undervax_count"
-      source_type     <- rv$source_type    %||% "derive"
-      n_after_upload  <- if (!is.null(rv$uploaded_data)) nrow(rv$uploaded_data) else NULL
-      n_unmatched     <- rv$n_unmatched   %||% 0
-      n_dropped       <- rv$n_dropped     %||% 0
-      n_final         <- if (!is.null(n_after_upload)) n_after_upload - n_unmatched else NULL
-
-      state_name <- get_state_title(rv$state %||% "", location)
-
-      pkg_ver <- tryCatch(
-        as.character(utils::packageVersion("spatialert")),
-        error = function(e) "0.1.0-dev"
-      )
-
-      method_label <- get_method_title(method)
-
-      correction_label <- switch(correction,
-        fdr        = "false discovery rate (Benjamini-Hochberg)",
-        bonferroni = "Bonferroni",
-        none       = "no"
-      )
-
-      geo_label <- switch(geo_level,
-        county        = "county",
-        tract         = "census tract",
-        `block group` = "census block group",
-        geo_level
-      )
-
-      geo_pl     <- spatialert_pluralize(geo_label)
-      cap_geo_pl <- paste0(toupper(substr(geo_pl, 1, 1)), substring(geo_pl, 2))
-
-      weights_type_label <- if (weights_type == "B") "binary" else "row-standardized"
-
-      weights_label <- switch(weights_style,
-        queen          = glue::glue("queen contiguity ({weights_type_label} coding)"),
-        rook           = glue::glue("rook contiguity ({weights_type_label} coding)"),
-        knn            = glue::glue("k-nearest neighbours (k = {knn_k}, {weights_type_label} coding)"),
-        knn_consensus  = glue::glue(
-          "k-nearest neighbours ({weights_type_label} coding) evaluated at k = ",
-          "{paste(knn_k_list, collapse = ', ')}; a unit was classified as a hotspot or ",
-          "coldspot only if significant in the same direction in at least {min_specs} ",
-          "of the {length(knn_k_list)} specifications"
-        ),
-        glue::glue("k-nearest neighbours (k = {knn_k}, {weights_type_label} coding)")
-      )
-
-      gi_note <- if (method %in% c("gi_star", "gi_star_consensus")) {
-        "The Gi* statistic was computed using the localG function with analytical p-values, with each area included in its own neighborhood. "
-      } else {
-        "Local Moran's I was computed using permutation-based p-values (499 simulations). "
-      }
-
-      loc_str <- if (!is.null(state_name)) paste0(" in ", state_name)
-                 else if (nchar(location) > 0) paste0(" in ", location)
-                 else ""
-
-      global_note <- if (method %in% c("gi_star", "gi_star_consensus")) {
-        global_g_text(rv$global_g, short = FALSE)
-      } else ""
-
-      n_small       <- rv$n_small %||% 0
-      n_total_excl  <- n_dropped + n_small
-
-      # With a grade column each row is one grade at one school
-      by_grade <- !is.null(rv$grade_col)
-      rec_one  <- if (by_grade) "school-by-grade record" else "school"
-      rec_many <- if (by_grade) "school-by-grade records" else "schools"
-      rec_fac  <- if (by_grade) "school-by-grade records" else "schools or facilities"
-
-      # Exclusion sentences
-      exclusion_str <- ""
-      if (n_dropped > 0) {
-        exclusion_str <- paste0(exclusion_str, glue::glue(
-          " {scales::comma(n_dropped)} ",
-          "{ifelse(n_dropped == 1, paste(rec_one, 'was'), paste(rec_many, 'were'))} excluded due to ",
-          "missing or suppressed vaccination or enrollment values."
-        ))
-      }
-      if (n_small > 0) {
-        exclusion_str <- paste0(exclusion_str, glue::glue(
-          " {scales::comma(n_small)} ",
-          "{ifelse(n_small == 1, paste(rec_one, 'was'), paste(rec_many, 'were'))} excluded because ",
-          "enrollment was fewer than 10 students; exact enrollment counts are suppressed ",
-          "for small schools due to privacy concerns, making accurate estimation of the ",
-          "number of undervaccinated students impossible."
-        ))
-      }
-      if (n_unmatched > 0) {
-        exclusion_str <- paste0(exclusion_str, glue::glue(
-          " An additional {scales::comma(n_unmatched)} ",
-          "{ifelse(n_unmatched == 1, paste(rec_one, 'was'), paste(rec_many, 'were'))} excluded as ",
-          "{ifelse(n_unmatched == 1, 'it', 'they')} could not be matched to a {geo_label}."
-        ))
-      }
-      # How areas with no schools were treated (set on the Analysis tab)
-      ns_opt  <- rv$no_school_opt %||% "zero"
-      n_empty <- rv$n_no_school   %||% NA
-      zero_what <- if (analyze_target == "undervax_count") "a value of zero undervaccinated students" else "a value of zero"
-      empty_str <- if (isTRUE(n_empty == 0)) {
-        ""
-      } else {
-        n_part <- if (!is.na(n_empty)) paste0(scales::comma(n_empty), " ") else ""
-        switch(ns_opt,
-          exclude = glue::glue("{n_part}{geo_pl} with no schools were excluded from the spatial analysis."),
-          mean    = glue::glue("{n_part}{geo_pl} with no schools were assigned the average value across {geo_pl} with schools and were included in the spatial analysis."),
-          glue::glue("{cap_geo_pl} with no schools were assigned {zero_what} and were included in the spatial analysis.")
-        )
-      }
-      final_str <- if (!is.null(n_final) && (n_total_excl > 0 || n_unmatched > 0)) {
-        n_final_adj <- if (!is.null(n_after_upload)) n_after_upload - n_small - n_unmatched else NULL
-        if (!is.null(n_final_adj)) {
-          glue::glue(
-            " A total of {scales::comma(n_final_adj)} ",
-            "{ifelse(n_final_adj == 1, paste(rec_one, 'was'), paste(rec_many, 'were'))} included in the final analysis. ",
-            "{empty_str}"
-          )
-        } else ""
-      } else {
-        glue::glue("{empty_str}")
-      }
-
-      # Data description
-      target_desc <- switch(analyze_target,
-        undervax_count = "count of undervaccinated students",
-        undervax_rate  = "undervaccination rate",
-        vax_rate       = "vaccination rate"
-      )
-      derive_desc <- if (source_type == "derive") {
-        " estimated by multiplying the total eligible population by one minus the proportion vaccinated"
-      } else {
-        ""
-      }
-      rate_derive_desc <- if (source_type == "derive") {
-        " calculated from the number vaccinated (or vaccination rate) and the total eligible population"
-      } else {
-        ""
-      }
-      target_calc_desc <- switch(analyze_target,
-        undervax_count = derive_desc,
-        undervax_rate  = rate_derive_desc,
-        vax_rate       = rate_derive_desc
-      )
-
-      data_sentence <- if (upload_mode == "facility") {
-        n_str <- if (!is.null(n_after_upload)) {
-          glue::glue("{scales::comma(n_after_upload + n_dropped)} ")
-        } else ""
-
-        agg_desc <- if (analyze_target == "undervax_count") {
-          glue::glue(
-            " These facility-level counts were then spatially aggregated to the ",
-            "{geo_label} level by summing all facilities within each {geo_label}."
-          )
-        } else if (isTRUE(rv$agg_weighted)) {
-          glue::glue(
-            " These facility-level rates were then aggregated to the {geo_label} level ",
-            "as an eligible-population-weighted average across facilities within each ",
-            "{geo_label} (weighted by {rv$eligible_col %||% 'eligible population'})."
-          )
-        } else {
-          glue::glue(
-            " These facility-level rates were then aggregated to the {geo_label} level ",
-            "as an unweighted average across facilities within each {geo_label} ",
-            "(no eligible-population column was provided to weight by \u2014 each facility ",
-            "contributed equally to the {geo_label}-level rate regardless of size)."
-          )
-        }
-
-        glue::glue(
-          "Facility-level data for {n_str}{rec_fac}{loc_str} were ",
-          "obtained.{exclusion_str}{final_str} The {target_desc} was computed ",
-          "per facility{target_calc_desc}.{agg_desc}"
-        )
-      } else {
-        n_str <- if (!is.null(n_after_upload)) {
-          glue::glue("{scales::comma(n_after_upload)} ")
-        } else ""
-
-        glue::glue(
-          "Pre-aggregated data at the {geo_label} level{loc_str} were used ",
-          "({n_str}{geo_pl}). The {target_desc} was computed per {geo_label}",
-          "{target_calc_desc}."
-        )
-      }
-
-      grade_sentence <- if (by_grade && upload_mode == "facility") {
-        " Each record is one grade at one school, so a school can contribute more than one record; counts of undervaccinated students were summed across records."
-      } else {
-        ""
-      }
-      is_census_geo <- geo_level %in% c("tract", "county", "block group")
-      geo_source_sentence <- if (is_census_geo) {
-        paste0(" ", paste0(toupper(substr(geo_label, 1, 1)), substring(geo_label, 2)),
-               " boundaries were obtained from the U.S. Census Bureau ",
-               "(cartographic boundary files) using the tigris R package.")
-      } else {
-        paste0(" Analyses used a user-provided boundary file defining ",
-               if (!is.null(rv$geo)) paste0(scales::comma(nrow(rv$geo)), " ") else "",
-               geo_pl, ".")
-      }
-      agg_unmatched_str <- if (upload_mode == "aggregate" && n_unmatched > 0) {
-        paste0(" ", scales::comma(n_unmatched), " ",
-               ifelse(n_unmatched == 1, "record", "records"),
-               " in the uploaded data could not be matched to the boundary file ",
-               "and ", ifelse(n_unmatched == 1, "was", "were"), " excluded.")
-      } else {
-        ""
-      }
-
-      glue::glue(
-        "{data_sentence}{grade_sentence}{geo_source_sentence}{agg_unmatched_str} ",
-        "A {method_label} spatial analysis was then conducted to identify geographic ",
-        "clusters of {var_label}. Spatial weights were constructed using {weights_label}. ",
-        "{gi_note}{global_note}",
-        "Statistical significance was assessed at \u03b1 = {alpha} with ",
-        "{correction_label} correction for multiple comparisons. Analysis was conducted ",
-        "using the spatialert R package (version {pkg_ver})."
-      )
-    }
-
-    output$methods_text_box <- renderUI({
-      req(rv$results)
-      location <- input$report_location %||% ""
-      txt      <- make_methods_text(location)
-
-      tagList(
-        div(
-          class = "border rounded p-2 bg-light",
-          style = "font-size: 0.875rem; line-height: 1.6;",
-          txt
-        ),
-        div(class = "mt-2",
-          tags$button(
-            class   = "btn btn-sm btn-outline-secondary",
-            onclick = paste0(
-              "navigator.clipboard.writeText(`", txt, "`); ",
-              "this.textContent = 'Copied!'; ",
-              "setTimeout(() => this.textContent = 'Copy to clipboard', 1500);"
-            ),
-            "Copy to clipboard"
-          )
-        )
-      )
-    })
-
-    # ── Word report download ────────────────────────────────────────────────────
-    output$dl_report <- downloadHandler(
-      filename = function() paste0("spatialert_report_", Sys.Date(), ".docx"),
-      content  = function(file) {
-        req(rv$results)
-
-        method     <- attr(rv$results, "spatialert_method")     %||% "gi_star"
-        correction <- attr(rv$results, "spatialert_correction") %||% "fdr"
-        alpha      <- attr(rv$results, "spatialert_alpha")      %||% 0.05
-        geo_level  <- attr(rv$results, "spatialert_geo_level")  %||% "areal unit"
-        var_label  <- attr(rv$results, "spatialert_var_label")  %||% "undervaccinated individuals"
-        location   <- input$report_location %||% ""
-
-        methods_txt <- make_methods_text(location)
-
-        geo_label <- switch(geo_level,
-          county = "county", tract = "census tract",
-          `block group` = "census block group", geo_level
-        )
-        loc_str <- if (nchar(location) > 0) paste0(" in ", location) else ""
-
-        # Summary counts
-        if (method %in% c("gi_star", "gi_star_consensus")) {
-          n_hot  <- sum(rv$results$hotspot_class == "Hotspot",         na.rm = TRUE)
-          n_cold <- sum(rv$results$hotspot_class == "Coldspot",        na.rm = TRUE)
-          n_ns   <- sum(rv$results$hotspot_class == "Not significant", na.rm = TRUE)
-          cls_label <- "hotspot"
-        } else {
-          n_hot  <- sum(rv$results$lisa_class == "High-High", na.rm = TRUE)
-          n_cold <- sum(rv$results$lisa_class == "Low-Low",   na.rm = TRUE)
-          n_ns   <- nrow(rv$results) - n_hot - n_cold
-          cls_label <- "High-High cluster"
-        }
-
-        # Plot titles
-        titles <- build_plot_titles(
-          method     = method,
-          correction = correction,
-          alpha      = alpha,
-          geo_level  = geo_level,
-          state      = rv$state %||% "",
-          location   = location
-        )
-
-        # Generate map PNG
-        map_png <- tryCatch({
-          tmp <- tempfile(fileext = ".png")
-          geo <- rv$results
-
-          pal_vals <- c("Hotspot", "Coldspot", "Not significant")
-          pal_cols <- c("#c0392b", "#2980b9", "#bdc3c7")
-
-          p <- ggplot2::ggplot(geo) +
-            ggplot2::geom_sf(
-              ggplot2::aes(fill = hotspot_class),
-              color = "white", size = 0.1
-            ) +
-            ggplot2::scale_fill_manual(
-              values   = setNames(pal_cols, pal_vals),
-              name     = "Classification",
-              na.value = "#eeeeee"
-            ) +
-            ggplot2::theme_void() +
-            ggplot2::theme(
-              legend.position = "bottom",
-              legend.title    = ggplot2::element_text(size = 9),
-              legend.text     = ggplot2::element_text(size = 8),
-              plot.title      = ggplot2::element_text(size = 11, hjust = 0.5,
-                                                      face = "bold"),
-              plot.subtitle   = ggplot2::element_text(size = 9,  hjust = 0.5,
-                                                      color = "grey40")
-            ) +
-            ggplot2::labs(
-              title    = titles$title,
-              subtitle = titles$subtitle
-            )
-
-          ggplot2::ggsave(tmp, plot = p, width = 6, height = 5,
-                          dpi = 150, bg = "white")
-          tmp
-        }, error = function(e) NULL)
-
-        # Build Word document
-        doc <- officer::read_docx()
-
-        doc <- officer::body_add_par(
-          doc, input$report_title %||% "Spatial Hotspot Analysis",
-          style = "heading 1"
-        )
-        doc <- officer::body_add_par(
-          doc, format(Sys.Date(), "%B %d, %Y"), style = "Normal"
-        )
-        doc <- officer::body_add_par(doc, " ", style = "Normal")
-
-        doc <- officer::body_add_par(doc, "Summary", style = "heading 2")
-        doc <- officer::body_add_par(doc,
-          glue::glue(
-            "The analysis identified {n_hot} {cls_label} {geo_label}(s) with ",
-            "significantly elevated {var_label}{loc_str}, {n_cold} coldspot ",
-            "{geo_label}(s) with significantly lower values, and {n_ns} ",
-            "{geo_label}(s) that were not statistically significant."
-          ),
-          style = "Normal"
-        )
-        doc <- officer::body_add_par(doc, " ", style = "Normal")
-
-        if (!is.null(map_png) && file.exists(map_png)) {
-          doc <- officer::body_add_par(doc, "Hotspot Map", style = "heading 2")
-          doc <- officer::body_add_img(doc, src = map_png, width = 6, height = 5)
-          doc <- officer::body_add_par(doc, " ", style = "Normal")
-        }
-
-        # ── About this analysis (plain language) ──────────────────────────────
-        geo_pl      <- spatialert_pluralize(geo_label)
-        target_now  <- rv$analyze_target %||% "undervax_count"
-        has_schools <- isTRUE(input$report_include_schools) && !is.null(rv$school_data)
-        bg <- build_background(
-          geo_label   = geo_label, geo_pl = geo_pl, var_label = var_label,
-          method      = method, correction = correction,
-          k_list      = rv$knn_k_list %||% c(4, 6, 8, 10, 12),
-          min_specs   = rv$min_specs %||% 2,
-          target      = target_now, loc_str = loc_str,
-          has_schools = has_schools, global_g = rv$global_g
-        )
-        doc <- officer::body_add_par(doc, "About this analysis", style = "heading 2")
-        for (sec in bg) {
-          doc <- officer::body_add_par(doc, sec$h, style = "heading 3")
-          if (!is.null(sec$p)) doc <- officer::body_add_par(doc, sec$p, style = "Normal")
-          for (b in sec$bullets) {
-            doc <- officer::body_add_par(doc, paste0("• ", b), style = "Normal")
-          }
-        }
-        doc <- officer::body_add_par(doc, " ", style = "Normal")
-
-        # ── Results table, with column definitions underneath ─────────────────
-        doc <- officer::body_add_par(doc, "Statistically significant areas", style = "heading 2")
-
-        # Only areas classified as a hotspot or coldspot (not "Not significant")
-        sig_all <- results_df()
-        sig_all <- sig_all[sig_all$Classification %in%
-                             c("Hotspot", "Coldspot", "High-High", "Low-Low"), , drop = FALSE]
-        n_sig   <- nrow(sig_all)
-        cap_sig <- 30
-
-        if (n_sig == 0) {
-          doc <- officer::body_add_par(doc, paste0(
-            "No ", geo_pl, " were classified as statistically significant hotspots or coldspots."),
-            style = "Normal")
-        } else {
-          doc <- officer::body_add_par(doc, paste0(
-            "This table lists the ", n_sig, " ", if (n_sig == 1) geo_label else geo_pl,
-            " classified as a hotspot or coldspot, ordered by the strength of the result. ",
-            "Areas that were not significant are not shown",
-            if (n_sig > cap_sig) paste0("; the first ", cap_sig, " are listed here") else "",
-            ". The full results can be downloaded as a CSV from the app."),
-            style = "Normal")
-
-          tbl_data <- sig_all |>
-            head(cap_sig) |>
-            as.data.frame() |>
-            dplyr::mutate(dplyr::across(where(is.numeric), ~ round(.x, 2)))
-
-          ft <- flextable::flextable(tbl_data) |>
-            flextable::theme_vanilla() |>
-            flextable::fontsize(size = 8, part = "all") |>
-            flextable::padding(padding = 3, part = "all") |>
-            fit_report_table()
-
-          doc <- flextable::body_add_flextable(doc, ft)
-
-          notes <- build_table_footnotes(
-            cols = names(tbl_data), method = method, correction = correction,
-            k_list = rv$knn_k_list %||% c(4, 6, 8, 10, 12),
-            geo_label = geo_label, target = target_now
-          )
-          doc <- add_small_par(doc, "Column definitions", bold = TRUE)
-          for (nt in notes) doc <- add_small_par(doc, nt)
-        }
-        doc <- officer::body_add_par(doc, " ", style = "Normal")
-
-        # ── Schools of concern (optional; Mode A only) ────────────────────────
-        if (has_schools) {
-          thr <- input$report_school_threshold %||% 95
-          if (is.na(thr)) thr <- 95
-          st <- tryCatch(
-            build_school_table(
-              rv, scope = "concern", threshold = thr, area_pick = "__all__",
-              extras = school_extra_default(rv$school_data),
-              combine = isTRUE(input$report_combine_grades)
-            ),
-            error = function(e) e
-          )
-          doc <- officer::body_add_par(doc, "Schools of concern", style = "heading 2")
-
-          if (inherits(st, "error")) {
-            doc <- officer::body_add_par(doc, paste0(
-              "The schools list could not be built: ", conditionMessage(st)), style = "Normal")
-          } else {
-            is_gi <- method %in% c("gi_star", "gi_star_consensus")
-            concern_name <- if (identical(target_now, "vax_rate")) {
-              if (is_gi) "coldspot" else "Low-Low"
-            } else {
-              if (is_gi) "hotspot" else "High-High"
-            }
-            scope_txt <- paste0(concern_name, " ", geo_pl)
-
-            cap   <- 50
-            n_all <- nrow(st$table)
-            if (n_all == 0) {
-              intro <- if (st$has_rate) {
-                paste0("No schools located in ", scope_txt, " had a vaccination rate below ",
-                       st$threshold, "% (", st$n_in_areas, " school records are located in ",
-                       "these areas).")
-              } else {
-                paste0("No schools are located in ", scope_txt, ".")
-              }
-            } else {
-              intro <- if (st$has_rate) {
-                paste0("This table lists schools located in ", scope_txt,
-                       " with a vaccination rate below ", st$threshold, "%, ordered by ",
-                       "the strength of the area result and then by the estimated number ",
-                       "of undervaccinated students. ", n_all, " record(s) met these criteria")
-              } else {
-                paste0("This table lists schools located in ", scope_txt, " (", n_all, " record(s)")
-              }
-              intro <- paste0(intro, if (n_all > cap) {
-                paste0("; the first ", cap, " are shown. Download the schools list (CSV) ",
-                       "from the app for the full list.")
-              } else {
-                "."
-              })
-            }
-            doc <- officer::body_add_par(doc, intro, style = "Normal")
-
-            if (n_all > 0) {
-              keep <- c(id_header(rv), "School", "Grade", "Grades", "County", "county",
-                        "Enrolled", "% vaccinated", "Est. undervaccinated students")
-              sch  <- st$table[, names(st$table) %in% keep, drop = FALSE] |> head(cap)
-              fts  <- flextable::flextable(sch) |>
-                flextable::theme_vanilla() |>
-                (function(x) {
-                  lab <- list("% vaccinated" = "% vacc.",
-                              "Est. undervaccinated students" = "Est. under-vacc.")
-                  lab <- lab[names(lab) %in% names(sch)]
-                  if (length(lab)) flextable::set_header_labels(x, values = lab) else x
-                })() |>
-                flextable::fontsize(size = 8, part = "all") |>
-                flextable::padding(padding = 3, part = "all") |>
-                fit_report_table(widths = school_report_widths(names(sch), id_header(rv)))
-              doc <- flextable::body_add_flextable(doc, fts)
-              if ((rv$source_type %||% "derive") == "derive" &&
-                  "Est. undervaccinated students" %in% names(sch)) {
-                doc <- add_small_par(doc, paste0(
-                  "% vacc. = percent vaccinated. Est. under-vacc. = enrolled students × ",
-                  "(1 − vaccination rate). Only schools with usable enrollment and ",
-                  "vaccination data are listed."))
-              }
-            }
-          }
-          doc <- officer::body_add_par(doc, " ", style = "Normal")
-        }
-
-        doc <- officer::body_add_par(doc, "Methods", style = "heading 2")
-        doc <- officer::body_add_par(doc, methods_txt, style = "Normal")
-
-        print(doc, target = file)
-      }
-    )
   })
 }
 
@@ -1489,7 +813,7 @@ results_faq_ui <- function() {
           p("It lists the individual schools located in the areas of concern whose vaccination rate is below a ",
             "threshold you choose (95% by default), so a health department can follow up with specific schools. ",
             "It is only available when you upload school-level data (Mode A). The same list can be downloaded as ",
-            "a CSV and, optionally, added to the Word report.")
+            "a CSV, and it can be included in the report made on the Report Builder tab.")
         )
       )
     )
@@ -1497,3 +821,74 @@ results_faq_ui <- function() {
 }
 
 `%||%` <- function(x, y) if (!is.null(x)) x else y
+build_results_df <- function(rv) {
+  req(rv$results)
+  method <- attr(rv$results, "spatialert_method") %||% "gi_star"
+  df     <- rv$results |> sf::st_drop_geometry()
+
+  if (method %in% c("gi_star", "gi_star_consensus")) {
+    is_consensus <- method == "gi_star_consensus"
+
+    df <- df |>
+      dplyr::select(
+        dplyr::any_of(c("GEOID", "COUNTYFP")),
+        hotspot_class,
+        gi_star,
+        dplyr::any_of(c("gi_pvalue_adj", "n_hot_specs", "n_cold_specs", "n_specs"))
+      ) |>
+      dplyr::arrange(dplyr::desc(abs(gi_star)))
+
+    df <- add_county_name(df, rv)
+
+    keep_cols <- if (is_consensus) {
+      c("GEOID", "county_name", "hotspot_class", "gi_star",
+        "n_hot_specs", "n_cold_specs", "n_specs")
+    } else {
+      c("GEOID", "county_name", "hotspot_class", "gi_star", "gi_pvalue_adj")
+    }
+
+    gi_star_label <- if (is_consensus) "Gi* Z-Score (mean across k)" else "Gi* Z-Score"
+
+    df <- df |>
+      dplyr::select(dplyr::any_of(keep_cols)) |>
+      dplyr::rename_with(~ dplyr::case_when(
+        .x == "GEOID"         ~ id_header(rv),
+        .x == "county_name"   ~ "County",
+        .x == "hotspot_class" ~ "Classification",
+        .x == "gi_star"       ~ gi_star_label,
+        .x == "gi_pvalue_adj" ~ "Adjusted P-Value",
+        .x == "n_hot_specs"   ~ "Hotspot in # k-specs",
+        .x == "n_cold_specs"  ~ "Coldspot in # k-specs",
+        .x == "n_specs"       ~ "Total k-specs run",
+        TRUE                  ~ .x
+      ))
+
+  } else {
+    df <- df |>
+      dplyr::select(
+        dplyr::any_of(c("GEOID", "COUNTYFP")),
+        lisa_class,
+        local_i,
+        li_pvalue_adj
+      ) |>
+      dplyr::arrange(dplyr::desc(abs(local_i)))
+
+    df <- add_county_name(df, rv)
+
+    df <- df |>
+      dplyr::select(
+        dplyr::any_of(c("GEOID", "county_name", "lisa_class",
+                         "local_i", "li_pvalue_adj"))
+      ) |>
+      dplyr::rename_with(~ dplyr::case_when(
+        .x == "GEOID"         ~ id_header(rv),
+        .x == "county_name"   ~ "County",
+        .x == "lisa_class"    ~ "Classification",
+        .x == "local_i"       ~ "Local I Statistic",
+        .x == "li_pvalue_adj" ~ "Adjusted P-Value",
+        TRUE                  ~ .x
+      ))
+  }
+
+  df
+}

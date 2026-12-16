@@ -435,6 +435,15 @@ mod_explore_ui <- function(id) {
         "Maps and summaries of the data you uploaded, before any analysis. ",
         "These show raw values, not statistically significant clusters — use the ",
         "Analysis tab for that."),
+      div(class = "alert alert-light border small py-2 px-3 mb-2", style = "color: #333333;",
+          icon("file-lines"), " ",
+          tags$strong("Using these maps"), tags$br(),
+          "\u2022 Download any of them on their own from this tab (see ", tags$em("Printable maps"), " below).", tags$br(),
+          "\u2022 Or add interactive versions to your report: on the ", tags$strong("Report Builder"),
+          " tab they sit alongside the hotspot results, and readers can switch between them.",
+          div(class = "mt-1",
+              actionButton("explore_go_report", "Open Report Builder \u2192",
+                           class = "btn-outline-primary btn-sm"))),
       uiOutput(ns("controls")),
       hr(),
       h6("Printable maps"),
@@ -599,6 +608,17 @@ mod_explore_server <- function(id, rv) {
 
     custom_breaks <- reactive({
       lapply(custom_store$txt, explore_parse_breaks)
+    })
+
+    # Share the current Explore choices so the Report Builder can start from them.
+    observe({
+      rv$explore_settings <- list(
+        grade      = input$grade %||% "__all__",
+        bin_method = input$bin_method %||% "quantile",
+        bin_n      = input$bin_n %||% 5,
+        custom     = custom_breaks(),
+        size_by    = isTRUE(input$size_by_enroll)
+      )
     })
 
     output$bin_ui <- renderUI({
